@@ -20,6 +20,8 @@ QString screenshotsDir(const QString& romDir);
 QString biosDir();
 // Where boot.rom is expected.
 QString biosPath();
+// The states that let games start after the BIOS animation (Settings > General > Skip the BIOS start-up animation).
+QString bootCacheDir();
 QString configDir();
 QString settingsPath();
 QString inputConfigPath();

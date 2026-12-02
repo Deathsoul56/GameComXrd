@@ -2,6 +2,7 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 #include <array>
 #include <atomic>
@@ -70,6 +71,10 @@ private:
     bool closeGame();
     void bootBiosMenu();
     void resetGame(bool powerCycle);
+    // Makes the state the game starts from when the BIOS animation is skipped, showing a progress box the first time.
+    void prepareBootCache();
+    // Connects or disconnects the virtual modem of the Internet cartridges to match the settings.
+    void applyModem();
     void showRomInfo();
     void takeScreenshot();
     void saveSramNow();
@@ -164,6 +169,7 @@ private:
     int m_dialogPause = 0;
 
     // Fast-forward and the audio it changes
+    QPointer<ModemBridge> m_modemShown; // the modem whose messages are on screen
     bool m_fastForwardHeld = false;
     bool m_fastForwardToggled = false;
     std::atomic<bool> m_muteFastForward{false};

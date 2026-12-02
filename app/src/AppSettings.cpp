@@ -70,6 +70,7 @@ QJsonObject AppSettings::toJson() const
                      {"background_gamepad", backgroundGamepad},
                      {"confirm_save_load", confirmSaveLoad},
                      {"save_state_on_close", saveStateOnClose},
+                {"skip_bios", skipBios},
                      {"theme", theme},
                      {"show_fps", showFps},
                      {"show_indicators", showIndicators},
@@ -102,7 +103,10 @@ QJsonObject AppSettings::toJson() const
          QJsonObject{{"speed_method", kSpeed.name(speedMethod)},
                      {"speed_percent", speedPercent},
                      {"fast_forward_percent", fastForwardPercent},
-                     {"skip_stop_screen", skipStopScreen}}},
+                     {"skip_stop_screen", skipStopScreen},
+                     {"modem_enabled", modemEnabled},
+                     {"modem_baud", modemBaud},
+                     {"phone_book", QJsonArray::fromStringList(phoneBook)}}},
         {"files",
          QJsonObject{{"sram", folderToJson(sramFolder)},
                      {"states", folderToJson(stateFolder)},
@@ -129,6 +133,7 @@ AppSettings AppSettings::fromJson(const QJsonObject& object, QString* error)
     s.backgroundGamepad = general.value("background_gamepad").toBool(s.backgroundGamepad);
     s.confirmSaveLoad = general.value("confirm_save_load").toBool(s.confirmSaveLoad);
     s.saveStateOnClose = general.value("save_state_on_close").toBool(s.saveStateOnClose);
+    s.skipBios = general.value("skip_bios").toBool(s.skipBios);
     s.theme = std::clamp(general.value("theme").toInt(s.theme), 0, 99);
     s.showFps = general.value("show_fps").toBool(s.showFps);
     s.showIndicators = general.value("show_indicators").toBool(s.showIndicators);
@@ -172,6 +177,13 @@ AppSettings AppSettings::fromJson(const QJsonObject& object, QString* error)
     s.speedPercent = std::clamp(emulation.value("speed_percent").toInt(s.speedPercent), 25, 400);
     s.fastForwardPercent = std::clamp(emulation.value("fast_forward_percent").toInt(s.fastForwardPercent), 100, 1000);
     s.skipStopScreen = emulation.value("skip_stop_screen").toBool(s.skipStopScreen);
+    s.modemEnabled = emulation.value("modem_enabled").toBool(s.modemEnabled);
+    const int baud = emulation.value("modem_baud").toInt(s.modemBaud);
+    s.modemBaud = (baud == 2400 || baud == 4800 || baud == 9600) ? baud : s.modemBaud;
+    for (const QJsonValue& entry : emulation.value("phone_book").toArray()) {
+        if (entry.isString())
+            s.phoneBook << entry.toString();
+    }
 
     const QJsonObject files = object.value("files").toObject();
     s.sramFolder = folderFromJson(files.value("sram").toObject());

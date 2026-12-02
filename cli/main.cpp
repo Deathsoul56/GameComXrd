@@ -183,6 +183,9 @@ struct Options {
     int dumpEvery = 0;
     bool stopFree = false;
     bool warm = false;
+    bool serial = false;
+    int serialBaud = 9600;
+    bool skipBios = false;
     bool quiet = false;
     bool crc = false;
     bool fixedRtc = false;
@@ -210,6 +213,9 @@ void printUsage() {
         "  --state-load PATH    load a state before running\n"
         "  --stop-free          skip the BIOS STOP screen\n"
         "  --warm               warm boot\n"
+        "  --serial             connect the console's serial port to a virtual modem and log what it says\n"
+        "  --serial-baud N      the modem's baud rate (default 9600)\n"
+        "  --skip-bios          start the cartridge through the BIOS at full speed first\n"
         "  --fixed-rtc          use a fixed clock (deterministic runs)\n"
         "  --crc                print a CRC of every frame\n"
         "  --quiet              only print the final summary\n");
@@ -262,6 +268,9 @@ int main(int argc, char** argv) {
         else if (arg == "--state-load") options.stateLoad = next();
         else if (arg == "--stop-free") options.stopFree = true;
         else if (arg == "--warm") options.warm = true;
+        else if (arg == "--serial") options.serial = true;
+        else if (arg == "--serial-baud") options.serialBaud = std::stoi(next());
+        else if (arg == "--skip-bios") options.skipBios = true;
         else if (arg == "--fixed-rtc") options.fixedRtc = true;
         else if (arg == "--quiet") options.quiet = true;
         else if (arg == "--crc") options.crc = true;
@@ -329,6 +338,39 @@ int main(int argc, char** argv) {
     } else {
         core.reset(options.warm);
     }
+    if (options.skipBios) {
+        const std::uint64_t before = core.totalCycles();
+        const bool reached = core.runUntilGameStart(1500);
+        if (!options.quiet || !reached)
+            std::printf("skip-bios: %s after %.1f frames\n", reached ? "game started" : "game did not start",
+                        double(core.totalCycles() - before) / 132480.0);
+        if (!options.quiet) {
+            const auto dbg = core.debugState();
+            std::printf("skip-bios: pc=%04X state=%02X\n", dbg.pc, dbg.cpuState);
+        }
+    }
+
+    // A modem that logs the calls it is asked to make, to see what a cartridge says to its serial port.
+    struct LoggingLink : gamecom::ModemLink {
+        bool dial(const std::string& number) override {
+            std::printf("[modem] dialling %s\n", number.c_str());
+            return false;
+        }
+        void write(const std::uint8_t*, std::size_t) override {}
+        void hangup() override { std::printf("[modem] hang up\n"); }
+    } link;
+    gamecom::HayesModem modem(&link);
+    std::string consoleSaid;
+    if (options.serial) {
+        modem.setBaud(options.serialBaud);
+        core.setSerialBaud(options.serialBaud);
+        core.setSerialEnabled(true);
+        core.serial().setReceiver([&](std::uint8_t byte) {
+            consoleSaid.push_back(static_cast<char>(byte));
+            std::printf("[serial] console -> modem 0x%02X '%c'\n", byte, byte >= 32 && byte < 127 ? byte : '.');
+            modem.fromConsole(byte);
+        });
+    }
 
     std::vector<std::int16_t> audio;
     const double startTime = nowSeconds();
@@ -351,6 +393,13 @@ int main(int argc, char** argv) {
         core.setTouchPixel(touchX, touchY, touching);
 
         core.runFrame();
+        if (options.serial) {
+            modem.advance(1.0 / 75.48);
+            while (!modem.output().empty()) {
+                core.serial().send(modem.output().front());
+                modem.output().pop_front();
+            }
+        }
 
         std::int16_t buffer[4096];
         std::size_t got;

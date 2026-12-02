@@ -5,6 +5,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -16,6 +17,9 @@ EmulationPage::EmulationPage(const AppSettings& settings, QWidget* parent)
     , m_speed(new QSpinBox(this))
     , m_fastForward(new QSpinBox(this))
     , m_skipStopScreen(new QCheckBox("Skip the power-off screen at start-up", this))
+    , m_modemEnabled(new QCheckBox("Connect the serial port to a virtual modem", this))
+    , m_modemBaud(new QComboBox(this))
+    , m_phoneBook(new QPlainTextEdit(this))
 {
     m_method->setObjectName("speedMethod");
     m_speed->setObjectName("speedPercent");
@@ -33,6 +37,15 @@ EmulationPage::EmulationPage(const AppSettings& settings, QWidget* parent)
     m_fastForward->setSuffix("%");
     m_fastForward->setToolTip("The speed while fast-forward is held.");
     m_skipStopScreen->setToolTip("Boots straight into the BIOS menu without the power-off screen of the console.");
+    m_modemEnabled->setObjectName("modemEnabled");
+    m_modemEnabled->setToolTip("For the Internet cartridges (Game.com Internet, Tiger Web Link). Set Modem Setup in the cartridge to the same speed.");
+    m_modemBaud->setObjectName("modemBaud");
+    for (int baud : {9600, 4800, 2400})
+        m_modemBaud->addItem(QString::number(baud) + " baud", baud);
+    m_phoneBook->setObjectName("phoneBook");
+    m_phoneBook->setPlaceholderText("5551234=192.168.1.100:23");
+    m_phoneBook->setToolTip("One entry per line: the number the cartridge dials, an equals sign and the address to connect to.\nThere is no phone network: a number with no entry here gets NO CARRIER.");
+    m_phoneBook->setMaximumHeight(90);
 
     auto* speed = new QGroupBox("Emulation Speed", this);
     auto* speedLayout = new QFormLayout(speed);
@@ -51,10 +64,17 @@ EmulationPage::EmulationPage(const AppSettings& settings, QWidget* parent)
     auto* startupLayout = new QVBoxLayout(startup);
     startupLayout->addWidget(m_skipStopScreen);
 
+    auto* internet = new QGroupBox("Internet cartridges", this);
+    auto* internetLayout = new QFormLayout(internet);
+    internetLayout->addRow(m_modemEnabled);
+    internetLayout->addRow("Speed:", m_modemBaud);
+    internetLayout->addRow("Phone book:", m_phoneBook);
+
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(speed);
     layout->addWidget(note);
     layout->addWidget(startup);
+    layout->addWidget(internet);
     layout->addStretch(1);
     alignFormLabels(this);
 
@@ -67,6 +87,9 @@ void EmulationPage::setValues(const AppSettings& s)
     m_speed->setValue(s.speedPercent);
     m_fastForward->setValue(s.fastForwardPercent);
     m_skipStopScreen->setChecked(s.skipStopScreen);
+    m_modemEnabled->setChecked(s.modemEnabled);
+    m_modemBaud->setCurrentIndex(std::max(0, m_modemBaud->findData(s.modemBaud)));
+    m_phoneBook->setPlainText(s.phoneBook.join('\n'));
 }
 
 void EmulationPage::applyTo(AppSettings& s) const
@@ -75,4 +98,12 @@ void EmulationPage::applyTo(AppSettings& s) const
     s.speedPercent = m_speed->value();
     s.fastForwardPercent = m_fastForward->value();
     s.skipStopScreen = m_skipStopScreen->isChecked();
+    s.modemEnabled = m_modemEnabled->isChecked();
+    s.modemBaud = m_modemBaud->currentData().toInt();
+    s.phoneBook.clear();
+    for (const QString& line : m_phoneBook->toPlainText().split('\n')) {
+        const QString entry = line.trimmed();
+        if (!entry.isEmpty())
+            s.phoneBook << entry;
+    }
 }

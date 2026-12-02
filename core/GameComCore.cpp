@@ -207,7 +207,11 @@ CartInfo analyzeCart(const std::vector<std::uint8_t>& data) {
         info.headerFound = true;
         headerStart = 0x40000;
     } else if (hasHeaderAt(data, 0x5)) {
-        info.base = 0x40000;
+        // A chip image of a power-of-two size answers at every multiple of its size, which is where the BIOS looks
+        // for the header (0x40005, 0x80005, 0x100005); one cut at the end of the 256 KB the BIOS owns (as the
+        // 1.75 MB dumps are) starts at 0x40000.
+        const bool chipImage = (data.size() & (data.size() - 1)) == 0;
+        info.base = chipImage ? 0 : 0x40000;
         info.headerFound = true;
     }
     if (info.headerFound && data.size() >= headerStart + 0x11 + 9) {
@@ -276,8 +280,9 @@ void Core::prepareModelDefaults() {
     t->cursor_x = m_cursorX;
     t->cursor_y = m_cursorY;
     t->uart_rxd = 1;
-    t->uart_cts = 1;
-    t->uart_dsr = 1;
+    t->uart_cts = m_serialEnabled ? 0 : 1;
+    t->uart_dsr = m_serialEnabled ? 0 : 1;
+    m_serial.reset();
     t->host_bios_q = 0xFF;
     t->host_cart_q = 0xFF;
     t->cart1_present = m_cart[0].info.present ? 1 : 0;
@@ -442,6 +447,10 @@ void Core::tick() {
     m_biosSeen = t->host_bios_addr;
     m_cartSeen = t->host_cart_addr;
     m_cartSlot2Seen = t->host_cart_slot2 != 0;
+    if (m_serialEnabled) {
+        m_serial.tick(t->uart_txd != 0);
+        t->uart_rxd = m_serial.rxd() ? 1 : 0;
+    }
 }
 
 void Core::runCycles(std::uint64_t cycles) {
@@ -463,6 +472,57 @@ void Core::runFrame() {
     ++m_totalFrames;
 }
 
+// What the BIOS does between power-on and the game, with a cartridge in the slot: a fixed animation that ends on a
+// still copyright screen, then its menu, where the cartridge is started by touching its icon. Nothing in it depends
+// on the game, so the console state when the game starts is one every start of that game can reuse.
+bool Core::runUntilGameStart(std::uint32_t maxFrames) {
+    constexpr int kStillFrames = 60;      // the animation itself changes at least every ~25 frames
+    constexpr int kMenuFrames = 45;       // the menu takes a moment to accept the stylus
+    constexpr int kTapFrames = 30;        // the BIOS scans the stylus now and then; a short tap can fall between two scans
+    constexpr int kInsertFrames = 100;     // past the header check that comes with the tap
+    constexpr int kLaunchFrames = 600;
+    constexpr std::uint32_t kGameReads = 2000;  // the header checks that remain are far fewer
+    constexpr int kIconX = 40, kIconY = 40;  // the cartridge icon, top left of the menu
+    ensureReset();
+    if (!m_cart[0].info.present) return false;
+
+    std::uint32_t frame = 0;
+    std::uint32_t previous = 0;
+    int still = 0;
+    bool menu = false;
+    while (!menu) {
+        if (frame++ >= maxFrames) return false;
+        runFrame();
+        if (!m_lastError.empty()) return false;
+        const std::uint32_t crc = crc32(m_fb.data(), m_fb.size());
+        if (frame > 1 && crc == previous) {
+            ++still;
+        } else {
+            menu = still >= kStillFrames;
+            still = 0;
+        }
+        previous = crc;
+    }
+
+    for (int i = 0; i < kMenuFrames; ++i) runFrame();
+    const bool wasTouching = m_touchActive;
+    setTouchPixel(kIconX, kIconY, true);
+    for (int i = 0; i < kTapFrames; ++i) runFrame();
+    setTouch(m_touchX, m_touchY, wasTouching);
+
+    // The BIOS plays its cartridge-insertion animation, checking the cartridge header as it starts, then hands over:
+    // the game starts reading its program and data from the cartridge in volume.
+    for (int i = 0; i < kInsertFrames; ++i) runFrame();
+    std::uint32_t reads = 0;
+    for (std::uint64_t i = 0, limit = std::uint64_t(kLaunchFrames) * 132480u; i < limit && reads < kGameReads; ++i) {
+        tick();
+        if (m_top->dbg_cart_read) ++reads;
+    }
+    if (reads < kGameReads) return false;
+    runFrame();
+    audioDiscard();
+    return true;
+}
 // ------------------------------------------------------------------- audio
 
 std::size_t Core::audioAvailable() const { return m_audio.size() - m_audioRead; }
@@ -644,6 +704,24 @@ bool Core::loadStateFile(const std::string& path, std::string* error) {
 }
 
 // ------------------------------------------------------------- diagnostics
+
+void Core::setSerialEnabled(bool enabled) {
+    m_serialEnabled = enabled;
+    m_serial.reset();
+    m_top->uart_rxd = 1;
+    // The modem's handshake lines are active low: with a modem on the line the cartridges find it, without one they
+    // report that the modem does not respond.
+    m_top->uart_dsr = enabled ? 0 : 1;
+    m_top->uart_cts = enabled ? 0 : 1;
+}
+
+void Core::setSerialBaud(int baud) {
+    // The UART in the RTL counts 1920 model ticks to a bit at 9600 baud (an 18.432 MHz clock), whatever the video and
+    // CPU timing the model is paced by.
+    m_serial.setTicksPerBit(18432000.0 / std::max(baud, 50));
+}
+
+bool Core::serialDtr() const { return m_top->uart_dtr != 0; }
 
 Core::DebugState Core::debugState() const {
     DebugState state;

@@ -11,6 +11,7 @@
 
 #include "AppSettings.h"
 #include "GameComCore.h"
+#include "ModemBridge.h"
 #include "PadButton.h"
 
 // Qt-facing wrapper around gamecom::Core: loads games (including from a .zip), turns the shades of the LCD into
@@ -67,6 +68,21 @@ public:
     void setStopScreenSkipped(bool skipped);
     void setClock(const QDateTime& when);
 
+    // Starts games after the BIOS animation, from a state kept for the game (see buildBootCache). Without that
+    // state a game still boots the normal way.
+    void setSkipBios(bool skip) { m_skipBios = skip; }
+    void setBootCacheDir(const QString& dir) { m_bootCacheDir = dir; }
+    // True when the state for the loaded game and BIOS is on disk.
+    bool hasBootCache() const;
+    // Plays the BIOS start-up once in a scratch console and keeps the state it ends in. Slow (seconds); safe to call
+    // from another thread while the emulation thread is stopped. False, with rror set, when it did not work.
+    bool buildBootCache(QString* error);
+
+    // Connects the console's serial port to a virtual modem (or disconnects it): what the Internet cartridges need.
+    // Call it with the emulation thread idle. Returns the phone book lines that were not understood.
+    QStringList setModem(bool enabled, int baud, const QStringList& phoneBook);
+    ModemBridge* modem() { return m_modem.get(); }
+
     // The console's 8 KB of memory the games save into.
     QByteArray saveRam() const;
     bool setSaveRam(const QByteArray& data, QString* warning);
@@ -87,6 +103,8 @@ public:
 private:
     void rebuildPalette();
     void applyInput();
+    QString bootCachePath() const;
+    bool applyBootCache(bool keepMemory);
 
     gamecom::Core m_core;
     bool m_hasGame = false;
@@ -98,6 +116,13 @@ private:
     std::atomic<int> m_stylus{-1}; // packed (y << 16) | x while down, -1 when lifted
     std::atomic<int> m_cursor{-1};
     bool m_stopSkipped = false;
+    bool m_skipBios = false;
+    bool m_saveRamSet = false;
+    QString m_bootCacheDir;
+    std::vector<std::uint8_t> m_biosBytes;
+    std::vector<std::uint8_t> m_cartBytes;
+    QDateTime m_clock;
+    std::unique_ptr<ModemBridge> m_modem;
     PaletteChoice m_paletteChoice = PaletteChoice::Kit;
     QStringList m_customPalette;
     std::array<QRgb, 8> m_colors{};

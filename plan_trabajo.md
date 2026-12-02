@@ -304,22 +304,34 @@ tiempo real, se ajusta aquí (ver §7) antes de escribir UI.
 
 **Salida:** uso diario sin tocar archivos a mano.
 
-### Fase 7 — Después del MVP
+### Fase 7 — Despues del MVP
 
+- [x] Opcion "Saltar la animacion del BIOS" (Ajustes > General): estado de arranque por juego guardado en `bootcache/`.
+- [ ] Rendimiento: hoy ~0,4x de tiempo real. Pendiente: partir `phi1` de la CPU al flanco de bajada (un beat = un tick; se midio 0,54x pero rompia la latencia de ROM; la lectura de ROM debe refrescarse tras cada eval, no una vez por tick), recortar el trabajo incondicional por tick de `sm8521.v`, regenerar `tools/gamecom.profdata`.
 - [ ] Filtros de CPU (scanlines, LCD, xBRZ/HQx) y shaders GPU o presets `.slangp`.
 - [ ] Rewind.
 - [ ] Core libretro que envuelva `core/GameComCore` para RetroArch.
 - [ ] Cheats con el motor del RTL.
 - [ ] RTC del host.
-- [ ] Slot 2 y cartucho Internet.
-- [ ] UART a TCP para el módem.
+- [ ] Slot 2 (el Game.com original tenia dos).
 
-### Fase 8 — Estabilización y paquete
+### Fase 8 — Cartuchos Internet (Tiger Web Link, Game.com Internet)
+
+- [x] `core/Serial`: linea 8N1 sobre los pines de la UART (1920 ticks por bit a 9600) y modem Hayes (AT, CONNECT, +++, DTR), con pruebas.
+- [x] CTS/DSR activos en bajo cuando hay modem; sin el, el cartucho dice "modem no response".
+- [x] `ModemBridge` (app): agenda `numero=host:puerto` y un socket TCP por llamada; pruebas contra un servidor local.
+- [x] Ajustes > Emulacion > Cartuchos Internet (activar, velocidad, agenda) y `docs/INTERNET.md`.
+- [x] Comprobado: la terminal del cartucho envia `ATZ`, recibe el eco y `OK`.
+- [ ] Llamada completa de extremo a extremo contra un servidor real con la secuencia de marcado del cartucho (marcado manual, ATDT, CONNECT, datos).
+- [ ] Eco de los primeros caracteres en la terminal del cartucho (sale `o.tz` en vez de `atz`): revisar el muestreo de RX de la UART.
+- [ ] Telnet (negociacion IAC) opcional y modo "servidor" (RING entrante).
+- [ ] Segundo cartucho (slot 2) junto al Internet.
+
+### Fase 9 — Estabilizacion y paquete
 
 - [ ] Pruebas de reapertura, rutas no ASCII y carpeta sin escritura.
 - [ ] Paquete portable con `LICENSE` y `THIRD_PARTY_NOTICES.md`.
-- [ ] Documentación de compatibilidad y limitaciones.
-
+- [x] Documentacion de compatibilidad (`docs/COMPATIBILITY.md`); falta la de limitaciones.
 ---
 
 ## 7. Riesgos

@@ -1,5 +1,6 @@
 add_library(gamecom_core STATIC
     GameComCore.cpp
+    Serial.cpp
 )
 
 target_include_directories(gamecom_core PUBLIC

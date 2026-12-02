@@ -26,3 +26,8 @@ gamecom_add_app_test(settings_dialog_tests SettingsDialogTests.cpp)
 # The dialog lives in gamecom_settings_ui; the themed icons, the audio device list and the theme names in the executable's sources.
 target_sources(settings_dialog_tests PRIVATE ../src/Icons.cpp ../src/BindingIcons.cpp ../src/Theme.cpp ../src/AudioOutput.cpp ../src/resources/resources.qrc)
 target_link_libraries(settings_dialog_tests PRIVATE gamecom_settings_ui Qt6::Svg)
+
+# --- modem tests: the virtual modem against a local TCP server ---
+gamecom_add_app_test(modem_tests ModemBridgeTests.cpp)
+target_sources(modem_tests PRIVATE ../src/ModemBridge.cpp ../src/ModemBridge.h)
+target_link_libraries(modem_tests PRIVATE gamecom_core Qt6::Network)

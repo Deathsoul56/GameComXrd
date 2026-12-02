@@ -94,6 +94,7 @@ external.bin
 !/bios/README.md
 # user data created next to the exe or in GAMECOMXRD_DATA_DIR
 /saves/
+/bootcache/
 /states/
 /screenshots/
 /config/

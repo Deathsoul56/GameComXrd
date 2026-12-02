@@ -27,10 +27,36 @@ tools/          stack_launcher.c: Verilator needs a bigger stack on Windows (see
 
 ### Cartridge layouts
 
-Dumps come padded (the BIOS's 256 KB is part of the file, `TigerDMGC` at `0x40005`) or raw (`TigerDMGC` at `0x5`, the
-file starts at console address `0x40000`). `gamecom::analyzeCart` tells them apart; the image is mirrored by the next
-power of two of its size. The 9-character title sits at `headerStart + 0x11`.
+The console sees the cartridge at `0x40000` and up and the BIOS looks for `TigerDMGC` at 5 bytes into it, at `0x40005`,
+`0x80005` and `0x100005` (the header's second byte says which). `gamecom::analyzeCart` tells three dump layouts apart:
 
+* **padded**: the BIOS's 256 KB is part of the file, header at `0x40005`. File offset = console address.
+* **chip image**: a power-of-two size, header at `0x5`. The chip answers at every multiple of its size (offset = console
+  address masked to the size), which is how the BIOS finds the header at `0x80005` or `0x100005`. This is Henry, Indy 500,
+  Jeopardy!, Quiz Wiz, Wheel of Fortune, Williams and Lights Out.
+* **unpadded**: the console's view minus the BIOS (1.75 MB, header at `0x5`): starts at `0x40000`.
+
+Getting the chip images wrong (shifting them by `0x40000`) made the BIOS refuse them without any visible error.
+The 9-character title sits at `headerStart + 0x11`.
+
+### BIOS start-up, and skipping it
+
+Power-on shows the STOP screen, then a fixed Tiger animation (about 590 frames) ending on a still copyright screen, then the
+BIOS menu. The game starts when the *Cartridge* icon is **touched** (A only highlights it), after another cartridge
+animation (about 450 frames). None of it depends on the game. `Core::runUntilGameStart` plays all of it, tapping the icon
+at (40, 40), and stops once the game reads the cartridge in volume (~1042 frames for every game tried).
+`GameComHost::buildBootCache` does that once per game and BIOS in a scratch `Core` and keeps the state under
+`bootcache/Game.com/<bios crc>_<cart crc>.boot`; with *Skip the BIOS start-up animation* on, every later start loads it.
+The console's memory is kept from the game's save (or, on a reset, the live memory), so progress is never replaced. A
+state from another build is refused and rebuilt.
+
+### Serial port (Internet cartridges)
+
+`core/Serial.h`: `SerialLine` is an 8N1 transceiver on the UART pins, sampled per tick; `HayesModem` is a command-mode
+modem (AT commands, `CONNECT`, `+++`, DTR hang-up) behind a `ModemLink`. The RTL's UART counts 1920 ticks per bit at
+9600 baud (an 18.432 MHz clock), unrelated to the 10 MHz-equivalent video/CPU tick. The handshake lines are active low
+(`CTS`/`DSR` low = modem present); with them high the cartridge says "modem no response". `app/src/ModemBridge` is the
+`ModemLink` for the frontend: a phone book `number=host:port` and a TCP socket per call.
 ### Driver API (`core/GameComCore.h`)
 
 `loadBios`, `loadCart`, `reset(warm)`, `runFrame`, `framebuffer` (200x160 shades 0..4), `audioPull` (48 kHz mono),
@@ -62,3 +88,6 @@ Data lives next to the executable (`bios/boot.rom`, `saves/Game.com`, `states/Ga
   trimming the unconditional per-tick work in `sm8521.v`, committing a PGO profile (`-DGAMECOM_PGO=GENERATE/USE`).
 
 `Options > Emulation` offers Timer / Unlimited pacing and a speed percentage for machines that cannot keep real time.
+
+* Fast-forward and the speed percentage can only trade video drawing and pacing for time; the emulation itself is the limit (about 0.4x), so fast-forward barely changes anything. When the emulation cannot keep up with the speed asked for, EmuThread slows the sound to what it can deliver instead of letting it run dry.
+* Retried and reverted (2026-12-02): CPU phi1 on the falling clock edge (one tick per beat) ran at 0.54x but changed behaviour because the ROM data must be refreshed after every eval, not once per tick. Still the most promising structural speed-up.

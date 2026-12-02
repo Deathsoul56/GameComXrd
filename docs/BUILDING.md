@@ -1,6 +1,6 @@
 # Building GameComXrd (Windows, MSYS2 CLANG64)
 
-Packages: `mingw-w64-clang-x86_64-{clang,cmake,ninja,verilator,qt6-static,sdl3}` (Verilator >= 5.050, Qt 6.11).
+Packages: `mingw-w64-clang-x86_64-{clang,cmake,ninja,verilator,qt6-static,sdl3}` (Verilator >= 5.050, Qt 6.11, with Widgets, Svg and Network).
 
 ```powershell
 & 'C:\msys64\msys2_shell.cmd' -defterm -no-start -clang64 -c 'cd /c/path/to/GameComXrd && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build'

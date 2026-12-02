@@ -67,6 +67,11 @@ QString savesDir(const QString& romDir)
     return ensured(resolve(g_files.sramFolder, "saves", romDir));
 }
 
+QString bootCacheDir()
+{
+    return dataRoot() + "/bootcache/" + kSystemFolder;
+}
+
 QString statesDir(const QString& romDir)
 {
     return resolve(g_files.stateFolder, "states", romDir);

@@ -2,8 +2,10 @@
 
 #include <QColor>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <algorithm>
 
 #include "ZipRead.h"
@@ -48,6 +50,7 @@ bool GameComHost::loadBios(const QString& path, QString* error)
             *error = QString("%1 is not a usable BIOS: %2").arg(path, QString::fromStdString(message));
         return false;
     }
+    m_biosBytes = bytes;
     return true;
 }
 
@@ -91,6 +94,8 @@ bool GameComHost::loadGame(const QString& path, QString* error)
         return false;
     }
     m_hasGame = true;
+    m_cartBytes = bytes;
+    m_saveRamSet = false;
     return true;
 }
 
@@ -114,9 +119,89 @@ bool GameComHost::bootBios(QString* error)
 
 void GameComHost::reset(bool powerCycle)
 {
-    m_core.setStopDisable(m_stopSkipped);
+    m_core.setStopDisable(m_stopSkipped || m_skipBios);
     m_core.reset(!powerCycle);
+    if (m_skipBios && m_hasGame)
+        applyBootCache(!powerCycle || m_saveRamSet);
     m_frame.fill(Qt::black);
+}
+
+QString GameComHost::bootCachePath() const
+{
+    if (m_bootCacheDir.isEmpty() || !m_hasGame || !m_core.hasBios())
+        return {};
+    const gamecom::CartInfo& cart = m_core.cartInfo(0);
+    return QString("%1/%2_%3.boot")
+        .arg(m_bootCacheDir)
+        .arg(m_core.biosCrc32(), 8, 16, QLatin1Char('0'))
+        .arg(cart.crc32, 8, 16, QLatin1Char('0'));
+}
+
+bool GameComHost::hasBootCache() const
+{
+    const QString path = bootCachePath();
+    return !path.isEmpty() && QFileInfo(path).size() > 0;
+}
+
+// The state is the console right when the BIOS hands over to the game. The game's own memory, when it has a save or
+// the console is only being reset, is put back over it so nothing of the player's progress is lost.
+bool GameComHost::applyBootCache(bool keepMemory)
+{
+    const QString path = bootCachePath();
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray data = file.readAll();
+    file.close();
+
+    const std::array<std::uint8_t, gamecom::kNvramSize> memory = m_core.nvram();
+    const std::vector<std::uint8_t> blob(data.begin(), data.end());
+    if (!m_core.loadState(blob, nullptr)) {
+        QFile::remove(path);
+        return false;
+    }
+    if (keepMemory)
+        m_core.setNvram(memory.data(), memory.size());
+    if (m_clock.isValid())
+        setClock(m_clock);
+    return true;
+}
+
+bool GameComHost::buildBootCache(QString* error)
+{
+    const QString path = bootCachePath();
+    if (path.isEmpty() || m_biosBytes.empty() || m_cartBytes.empty()) {
+        if (error)
+            *error = "No game or BIOS to prepare a start for";
+        return false;
+    }
+
+    gamecom::Core scratch;
+    std::string message;
+    if (!scratch.loadBios(m_biosBytes, &message) || !scratch.loadCart(0, m_cartBytes).ok) {
+        if (error)
+            *error = QString::fromStdString(message);
+        return false;
+    }
+    scratch.setStopDisable(true);
+    scratch.reset(false);
+    if (!scratch.runUntilGameStart(1500)) {
+        if (error)
+            *error = "The end of the BIOS start-up was not recognised";
+        return false;
+    }
+
+    const std::vector<std::uint8_t> blob = scratch.saveState();
+    QDir().mkpath(m_bootCacheDir);
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)
+        || out.write(reinterpret_cast<const char*>(blob.data()), static_cast<qint64>(blob.size())) != static_cast<qint64>(blob.size())
+        || !out.commit()) {
+        if (error)
+            *error = QString("Cannot write %1: %2").arg(path, out.errorString());
+        return false;
+    }
+    return true;
 }
 
 void GameComHost::setStopScreenSkipped(bool skipped)
@@ -125,8 +210,29 @@ void GameComHost::setStopScreenSkipped(bool skipped)
     m_core.setStopDisable(skipped);
 }
 
+QStringList GameComHost::setModem(bool enabled, int baud, const QStringList& phoneBook)
+{
+    QStringList rejected;
+    if (enabled) {
+        if (!m_modem)
+            m_modem = std::make_unique<ModemBridge>();
+        rejected = m_modem->setPhoneBook(phoneBook);
+        m_modem->setBaud(baud);
+        m_core.setSerialBaud(baud);
+        m_core.setSerialEnabled(true);
+        m_modem->attach(m_core);
+    } else {
+        if (m_modem)
+            m_modem->detach(m_core);
+        m_core.setSerialEnabled(false);
+        m_modem.reset();
+    }
+    return rejected;
+}
+
 void GameComHost::setClock(const QDateTime& when)
 {
+    m_clock = when;
     const QDateTime local = when.toLocalTime();
     std::tm tm{};
     tm.tm_year = local.date().year() - 1900;
@@ -198,6 +304,8 @@ void GameComHost::run()
 {
     applyInput();
     m_core.runFrame();
+    if (m_modem)
+        m_modem->pump(m_core, 1.0 / m_av.fps);
 
     if (!m_skipVideo.load(std::memory_order_relaxed)) {
         const std::uint8_t* shades = m_core.framebuffer();
@@ -231,6 +339,7 @@ bool GameComHost::setSaveRam(const QByteArray& data, QString* warning)
                        .arg(data.size())
                        .arg(gamecom::kNvramSize);
     m_core.setNvram(reinterpret_cast<const std::uint8_t*>(data.constData()), static_cast<std::size_t>(data.size()));
+    m_saveRamSet = !data.isEmpty();
     return true;
 }
 

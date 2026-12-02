@@ -13,6 +13,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSlider>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -48,6 +49,7 @@ AppSettings sample()
     s.backgroundGamepad = true;
     s.confirmSaveLoad = true;
     s.saveStateOnClose = true;
+    s.skipBios = true;
     s.theme = 2;
     s.showFps = true;
     s.showIndicators = false;
@@ -410,6 +412,31 @@ private slots:
         QCOMPARE(fast->value(), 100);
     }
 
+    void skipBiosIsReturned()
+    {
+        AppSettings expected;
+        SettingsDialog dialog(m_input, m_config, expected, kGroup, Page::General);
+        QVERIFY(!dialog.findChild<QCheckBox*>("skipBios")->isChecked());
+        dialog.findChild<QCheckBox*>("skipBios")->setChecked(true);
+        expected.skipBios = true;
+        QVERIFY(dialog.appSettings() == expected);
+    }
+
+    void modemEditsAreReturned()
+    {
+        AppSettings expected;
+        SettingsDialog dialog(m_input, m_config, expected, kGroup, Page::Emulation);
+        auto* baud = dialog.findChild<QComboBox*>("modemBaud");
+        QCOMPARE(baud->count(), 3);
+        QCOMPARE(baud->currentData().toInt(), 9600);
+        dialog.findChild<QCheckBox*>("modemEnabled")->setChecked(true);
+        baud->setCurrentIndex(baud->findData(2400));
+        dialog.findChild<QPlainTextEdit*>("phoneBook")->setPlainText("5551234=192.168.1.100:23\n\n  2223334444=bbs.example.org:2323  \n");
+        expected.modemEnabled = true;
+        expected.modemBaud = 2400;
+        expected.phoneBook = {"5551234=192.168.1.100:23", "2223334444=bbs.example.org:2323"};
+        QVERIFY(dialog.appSettings() == expected);
+    }
     void filesEditsAreReturned()
     {
         AppSettings expected;

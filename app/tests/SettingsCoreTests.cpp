@@ -25,6 +25,10 @@ private slots:
         s.backgroundGamepad = true;
         s.confirmSaveLoad = true;
         s.saveStateOnClose = true;
+        s.skipBios = true;
+        s.modemEnabled = true;
+        s.modemBaud = 4800;
+        s.phoneBook = {"5551234=host:23", "1=other:99"};
         s.theme = 7;
         s.showFps = true;
         s.showTime = true;
@@ -69,6 +73,8 @@ private slots:
         emulation["speed_percent"] = 5000;
         emulation["fast_forward_percent"] = 1;
         emulation["speed_method"] = "warp speed";
+        emulation["modem_baud"] = 14400;
+        emulation["phone_book"] = QJsonArray{"1=a:2", 7, "3=b:4"};
         json["emulation"] = emulation;
         QJsonObject display = json["display"].toObject();
         display["palette"] = "neon";
@@ -83,6 +89,8 @@ private slots:
         QCOMPARE(s.speedPercent, 400);
         QCOMPARE(s.fastForwardPercent, 100);
         QCOMPARE(s.speedMethod, SpeedMethod::SoundSync);
+        QCOMPARE(s.modemBaud, 9600); // not one of the speeds the cartridge offers
+        QCOMPARE(s.phoneBook, (QStringList{"1=a:2", "3=b:4"})); // non-strings are skipped
         QCOMPARE(s.palette, PaletteChoice::Kit);
         QCOMPARE(s.customPalette, AppSettings().customPalette); // one bad colour rejects the whole palette
         QCOMPARE(s.osdSize, 8);

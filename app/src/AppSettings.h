@@ -44,6 +44,7 @@ struct AppSettings {
     bool backgroundGamepad = false;
     bool confirmSaveLoad = false;
     bool saveStateOnClose = false;
+    bool skipBios = false; // starts games after the BIOS animation, from a state kept for each game
     int theme = 0;
     bool showFps = false;
     bool showIndicators = true;
@@ -81,6 +82,9 @@ struct AppSettings {
     int speedPercent = 100; // 25..400
     int fastForwardPercent = 400; // speed while fast-forward is held
     bool skipStopScreen = false; // boots straight into the BIOS menu without the power-off screen
+    bool modemEnabled = false;   // the serial port talks to a virtual modem (the Internet cartridges)
+    int modemBaud = 9600;        // 2400, 4800 or 9600: what the cartridge's own setup says
+    QStringList phoneBook;       // "number=host:port", one per entry
 
     // Files
     FolderSetting sramFolder;

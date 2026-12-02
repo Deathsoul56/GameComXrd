@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cmath>
 
 #include "AudioOutput.h"
 #include "GameComHost.h"
@@ -104,6 +105,9 @@ void EmuThread::loop()
     uint64_t frameIndex = 0;
     bool behind = false;
     float audioRatio = 1.0f;
+    // How long the emulation itself takes per frame (waiting excluded): when it cannot keep up with the speed asked
+    // for, the sound is slowed to what it can deliver instead of running dry and crackling.
+    double emulationNs = static_cast<double>(baseFrameNs);
 
     while (!m_stop) {
         bool stepping = false;
@@ -130,6 +134,7 @@ void EmuThread::loop()
         m_core.setSkipVideo(skipVideo && !stepping);
         const uint64_t pushedBefore = m_audio ? m_audio->pushedBytes() : 0;
         m_stepping = stepping;
+        const int64_t emulationStart = static_cast<int64_t>(SDL_GetTicksNS());
         {
             std::lock_guard<std::mutex> lock(m_coreMutex);
             if (m_pollInput)
@@ -138,6 +143,8 @@ void EmuThread::loop()
             if (m_frameHook)
                 m_frameHook();
         }
+        if (!stepping)
+            emulationNs += (static_cast<double>(static_cast<int64_t>(SDL_GetTicksNS()) - emulationStart) - emulationNs) * 0.1;
         ++frameIndex;
         ++m_frames;
         ++m_fpsFrames;
@@ -146,7 +153,10 @@ void EmuThread::loop()
 
         const double ratio = cfg.ratio;
         // Fast-forward plays the sound faster too (higher pitched) unless the frontend drops it.
-        const float wantedAudio = fastForward ? static_cast<float>(cfg.fastForwardRatio) : static_cast<float>(ratio);
+        float wantedAudio = fastForward ? static_cast<float>(cfg.fastForwardRatio) : static_cast<float>(ratio);
+        const float achievable = static_cast<float>(static_cast<double>(baseFrameNs) / std::max(emulationNs, 1.0));
+        if (achievable < wantedAudio * 0.95f)
+            wantedAudio = std::max(0.2f, std::round(achievable * 0.95f * 50.0f) / 50.0f);
         if (m_audio && audioRatio != wantedAudio) {
             audioRatio = wantedAudio;
             m_audio->setSpeedRatio(audioRatio);

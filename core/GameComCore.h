@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include "Serial.h"
+
 class VGameCom;
 class VerilatedContext;
 
@@ -68,9 +70,11 @@ struct Rgb {
 // shade 0 (blackest) to shade 4 (whitest).
 const std::array<Rgb, 5>& paletteColors(Palette palette);
 
-// Where a dump sits in the console's ROM window.  Dumps come in two layouts:
-// padded (the 256 KB the BIOS owns is part of the file, header at 0x40005) and
-// unpadded (the file starts at console address 0x40000, header at 0x5).
+// Where a dump sits in the console's ROM window.  Dumps come in three layouts:
+// padded (the 256 KB the BIOS owns is part of the file, header at 0x40005), a chip
+// image (a power-of-two size, header at 0x5, mirrored through the whole window so the
+// console finds the header at whichever 0x40005/0x80005/0x100005 its bank says) and
+// unpadded (the console's view minus the BIOS: starts at 0x40000, header at 0x5).
 struct CartInfo {
     bool present = false;
     std::size_t size = 0;
@@ -122,6 +126,9 @@ public:
     // ---------------------------------------------------------------- timing
     // Advances the model to the start of the next video frame (~75.47 Hz).
     void runFrame();
+    // Plays the BIOS start-up (its animation and menu, tapping the cartridge icon) until it hands over to the cartridge
+    // in slot 1. False if that did not happen within maxFrames of the animation, or there is no cartridge.
+    bool runUntilGameStart(std::uint32_t maxFrames);
     void runCycles(std::uint64_t cycles);
 
     // --------------------------------------------------------------- outputs
@@ -144,6 +151,14 @@ public:
     void setCursor(bool visible, int cellX, int cellY);
     static void pixelToCell(int x, int y, int* cellX, int* cellY);
     void setStopDisable(bool disable);
+
+    // The serial port the Internet cartridges talk through. Off, the pins idle (nothing is listening).
+    void setSerialEnabled(bool enabled);
+    bool serialEnabled() const { return m_serialEnabled; }
+    void setSerialBaud(int baud);
+    SerialLine& serial() { return m_serial; }
+    // The console's DTR output (high when it wants the modem on the line).
+    bool serialDtr() const;
     bool stopDisable() const { return m_stopDisable; }
     void setRtc(std::chrono::system_clock::time_point now);
     void setRtc(const std::tm& localTime);
@@ -188,6 +203,8 @@ private:
 
     void tick();
     void prepareModelDefaults();
+    SerialLine m_serial;
+    bool m_serialEnabled = false;
     void ensureReset();
     void syncRomLatch();
     std::uint8_t cartByte(int slot, std::uint32_t consoleAddr) const;

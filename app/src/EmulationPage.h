@@ -6,6 +6,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QPlainTextEdit;
 class QSpinBox;
 
 // Options > Emulation: how the emulation is paced, the speed and what happens at power-on.
@@ -23,4 +24,7 @@ private:
     QSpinBox* m_speed;
     QSpinBox* m_fastForward;
     QCheckBox* m_skipStopScreen;
+    QCheckBox* m_modemEnabled;
+    QComboBox* m_modemBaud;
+    QPlainTextEdit* m_phoneBook;
 };

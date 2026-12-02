@@ -156,9 +156,13 @@ void testAnalyzeCart() {
     CHECK(b.headerFound);
     CHECK_EQ(b.base, 0x40000u);
 
+    // A chip image mirrors through the window instead of being shifted into it.
     std::vector<std::uint8_t> small(0x8000, 0);
     std::memcpy(small.data() + 5, "TigerDMGC", 9);
-    CHECK_EQ(analyzeCart(small).base, 0x40000u);
+    CHECK_EQ(analyzeCart(small).base, 0u);
+    std::vector<std::uint8_t> chip(0x100000, 0);
+    std::memcpy(chip.data() + 5, "TigerDMGC", 9);
+    CHECK_EQ(analyzeCart(chip).base, 0u);
 
     std::vector<std::uint8_t> junk(1024, 0x55);
     CartInfo c = analyzeCart(junk);
@@ -329,16 +333,23 @@ void testCursorOverlay() {
     CHECK(frameCrc(*cursor) != without);
 }
 
+// The BIOS menu starts the cartridge when its icon is touched; the game's own screens follow the BIOS animation.
+void launchGame(Core& core) {
+    core.setTouchPixel(40, 40, true);
+    runFrames(core, 30);
+    core.setTouch(0, 0, false);
+    runFrames(core, 900);
+}
+
 void testGamePlaysAndAudioFlows() {
     auto core = restoreBooted();
+    const std::uint32_t menu = frameCrc(*core);
     core->audioDiscard();
-    core->setButtons(BtnA);
-    runFrames(*core, 4);
-    core->setButtons(0);
-    runFrames(*core, 400);
+    launchGame(*core);
 
     // Lights Out puts a grid of cells on screen: plenty of pixels at both ends
     // of the shade range, and the BIOS menu is gone.
+    CHECK(frameCrc(*core) != menu);
     int dark = 0, light = 0;
     for (std::size_t i = 0; i < kFramebufferSize; ++i) {
         dark += core->framebuffer()[i] <= 1;
@@ -352,14 +363,172 @@ void testGamePlaysAndAudioFlows() {
 void testGoldenFrame() {
     auto core = restoreBooted();
     if (core->biosCrc32() != 0xE235A589u) throw Skip{"golden hashes are tied to the stock BIOS"};
-    core->setButtons(BtnA);
-    runFrames(*core, 4);
-    core->setButtons(0);
-    runFrames(*core, 400);
-    // The Lights Out grid is a static scene, so this hash is stable.
-    CHECK_EQ(frameCrc(*core), 0xEB1F2E82u);
+    launchGame(*core);
+    // The model is deterministic with a fixed clock, so the picture at a given frame is too.
+    CHECK_EQ(frameCrc(*core), 0x2677E4F9u);
+}
+void testSkipBoot() {
+    Booted& b = bootedMenu();
+    auto a = makeCore(true, &b.cart);
+    a->setStopDisable(true);
+    a->reset();
+    CHECK(a->runUntilGameStart(1500));
+    const std::uint64_t frames = a->totalCycles() / 132480u;
+    // The BIOS animation takes about 590 frames, its menu and the cartridge animation about 450 more.
+    CHECK(frames > 900 && frames < 1400);
+    const std::vector<std::uint8_t> blob = a->saveState();
+    runFrames(*a, 30);
+    const std::uint32_t expected = frameCrc(*a);
+
+    // The state is all a second console needs to be at the same place.
+    auto c = makeCore(true, &b.cart);
+    std::string error;
+    CHECK(c->loadState(blob, &error));
+    runFrames(*c, 30);
+    CHECK_EQ(frameCrc(*c), expected);
+
+    // Not finding the end is reported, not hung on.
+    auto none = makeCore(true, &b.cart);
+    none->reset();
+    CHECK(!none->runUntilGameStart(10));
+}
+void testSerialLoopback() {
+    // One line's receive pin feeds another line's transmit pin: what goes in comes out, at any plausible baud rate.
+    for (const double ticksPerBit : {1041.667, 520.8, 86.8, 10.5}) {
+        SerialLine sender;
+        SerialLine receiver;
+        sender.setTicksPerBit(ticksPerBit);
+        receiver.setTicksPerBit(ticksPerBit);
+        std::vector<std::uint8_t> got;
+        receiver.setReceiver([&](std::uint8_t b) { got.push_back(b); });
+
+        const std::vector<std::uint8_t> sent = {0x00, 0xFF, 0x55, 0xAA, 'A', 'T', '\r', 0x80, 0x01};
+        for (std::uint8_t b : sent) sender.send(b);
+        for (std::uint64_t i = 0; i < static_cast<std::uint64_t>(ticksPerBit * 10 * (sent.size() + 3)); ++i) {
+            sender.tick(true);
+            receiver.tick(sender.rxd());
+        }
+        CHECK(got == sent);
+        CHECK(!sender.sending());
+    }
+
+    // An idle line sends nothing, and a frame with no stop bit is dropped as noise.
+    SerialLine line;
+    int count = 0;
+    line.setReceiver([&](std::uint8_t) { ++count; });
+    for (int i = 0; i < 50000; ++i) line.tick(true);
+    CHECK_EQ(count, 0);
+    line.setTicksPerBit(10);
+    line.tick(false);  // a start bit and a long low: no stop bit ever arrives
+    for (int i = 0; i < 300; ++i) line.tick(false);
+    CHECK_EQ(count, 0);
 }
 
+struct FakeLink : ModemLink {
+    std::string dialled;
+    std::string written;
+    int hangups = 0;
+    bool accept = true;
+    bool dial(const std::string& number) override {
+        dialled = number;
+        return accept;
+    }
+    void write(const std::uint8_t* data, std::size_t size) override { written.append(reinterpret_cast<const char*>(data), size); }
+    void hangup() override { ++hangups; }
+};
+
+std::string drain(HayesModem& modem) {
+    std::string text(modem.output().begin(), modem.output().end());
+    modem.output().clear();
+    return text;
+}
+
+void type(HayesModem& modem, const std::string& text) {
+    for (char c : text) modem.fromConsole(static_cast<std::uint8_t>(c));
+}
+
+void testModemCommands() {
+    FakeLink link;
+    HayesModem modem(&link);
+    type(modem, "AT\r");
+    CHECK(drain(modem) == std::string("AT\r\r\nOK\r\n"));  // echoed, then the result
+
+    type(modem, "ATE0\r");
+    drain(modem);
+    type(modem, "at\r");
+    CHECK(drain(modem) == std::string("\r\nOK\r\n"));      // no more echo; commands are case-blind
+    type(modem, "ATV0\r");
+    CHECK(drain(modem) == std::string("0\r"));              // numeric results
+    type(modem, "ATV1E0Q0 S0=0 &C1 +MS=V32\r");              // several commands on a line, spaces, extended ones
+    CHECK(drain(modem) == std::string("\r\nOK\r\n"));
+    type(modem, "hello\r");
+    CHECK(drain(modem) == std::string("\r\nERROR\r\n"));
+    type(modem, "ATQ1\r");
+    CHECK(drain(modem) == std::string());                   // quiet
+    type(modem, "ATZ\r");
+    CHECK(drain(modem) == std::string("\r\nOK\r\n"));      // the reset also lifts the quiet mode
+    type(modem, "AT\r");
+    CHECK(drain(modem) == std::string("AT\r\r\nOK\r\n"));  // and brings the echo back
+}
+
+void testModemCall() {
+    FakeLink link;
+    HayesModem modem(&link);
+    modem.setBaud(9600);
+    type(modem, "ATE0\r");
+    drain(modem);
+
+    type(modem, "ATDT 555-1234,\r");
+    CHECK(link.dialled == std::string("5551234"));
+    CHECK(drain(modem) == std::string());                   // still dialling
+    modem.connected();
+    CHECK(drain(modem) == std::string("\r\nCONNECT 9600\r\n"));
+    CHECK(modem.online() && modem.carrier());
+
+    // Data mode: bytes go to the network untouched, and the network's come back.
+    type(modem, "AT\rhello");
+    CHECK(link.written == std::string("AT\rhello"));
+    const std::uint8_t reply[] = {'o', 'k', 0x00, 0xFF};
+    modem.fromNetwork(reply, sizeof reply);
+    CHECK(drain(modem) == std::string("ok\0\xFF", 4));
+
+    // +++ after a quiet second, and a quiet second after it, drops back to commands without hanging up.
+    modem.advance(1.5);
+    type(modem, "+++");
+    modem.advance(0.5);
+    CHECK(modem.online());
+    modem.advance(1.0);
+    CHECK(!modem.online() && modem.carrier());
+    CHECK(drain(modem) == std::string("\r\nOK\r\n"));
+    type(modem, "ATO\r");
+    CHECK(modem.online());
+    modem.advance(1.5);
+    type(modem, "+ +");
+    modem.advance(2.0);
+    CHECK(modem.online());                                    // pluses broken up by a space are data
+
+    // The far end hanging up, and hanging up from here.
+    modem.carrierLost();
+    CHECK(!modem.online() && !modem.carrier());
+    CHECK(drain(modem) == std::string("\r\nNO CARRIER\r\n"));
+    type(modem, "ATDT1\r");
+    modem.connected();
+    drain(modem);
+    modem.setDtr(false);
+    CHECK_EQ(link.hangups, 1);
+    CHECK(drain(modem) == std::string("\r\nOK\r\n"));
+    modem.setDtr(true);
+
+    // A number that goes nowhere.
+    link.accept = false;
+    type(modem, "ATDT2\r");
+    CHECK(drain(modem) == std::string("\r\nNO CARRIER\r\n"));
+    // A call that is refused while dialling.
+    link.accept = true;
+    type(modem, "ATDT3\r");
+    modem.carrierLost();
+    CHECK(drain(modem) == std::string("\r\nNO CARRIER\r\n"));
+}
 void testNvramMirror() {
     Core core;
     std::vector<std::uint8_t> pattern(kNvramSize);
@@ -413,6 +582,9 @@ int main(int argc, char** argv) {
         {"palettes", testPalettes, false},
         {"audioDecimation", testAudioDecimation, false},
         {"nvramMirror", testNvramMirror, false},
+        {"serialLoopback", testSerialLoopback, false},
+        {"modemCommands", testModemCommands, false},
+        {"modemCall", testModemCall, false},
         {"bootsToMenu", testBootsToMenu, true},
         {"determinism", testDeterminism, true},
         {"stateRoundTrip", testStateRoundTrip, true},
@@ -422,6 +594,7 @@ int main(int argc, char** argv) {
         {"cursorOverlay", testCursorOverlay, true},
         {"gamePlaysAndAudio", testGamePlaysAndAudioFlows, true},
         {"goldenFrame", testGoldenFrame, true},
+        {"skipBoot", testSkipBoot, true},
     };
 
     int ran = 0;

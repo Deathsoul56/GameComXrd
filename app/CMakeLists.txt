@@ -26,7 +26,7 @@ else()
     set(GAMECOM_SDL3 SDL3::SDL3)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Test)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Network Test)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
@@ -96,6 +96,8 @@ add_executable(gamecomxrd
     src/GameComHost.cpp
     src/GameComHost.h
     src/EmuThread.cpp
+    src/ModemBridge.cpp
+    src/ModemBridge.h
     src/EmuThread.h
     src/AudioOutput.cpp
     src/AudioOutput.h
@@ -121,7 +123,7 @@ if(WIN32)
     target_sources(gamecomxrd PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gamecomxrd.rc")
     set_target_properties(gamecomxrd PROPERTIES WIN32_EXECUTABLE ON) # no console window
 endif()
-target_link_libraries(gamecomxrd PRIVATE gamecom_settings_ui gamecom_app_base gamecom_core Qt6::Widgets Qt6::Svg ${GAMECOM_SDL3} Threads::Threads)
+target_link_libraries(gamecomxrd PRIVATE Qt6::Network gamecom_settings_ui gamecom_app_base gamecom_core Qt6::Widgets Qt6::Svg ${GAMECOM_SDL3} Threads::Threads)
 
 if(GAMECOM_STATIC)
     target_link_options(gamecomxrd PRIVATE -static $<$<CONFIG:Release>:-s>)

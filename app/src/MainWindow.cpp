@@ -5,6 +5,7 @@
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
 #include <QGuiApplication>
@@ -16,13 +17,17 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTimer>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 #include "AppPaths.h"
 #include "Icons.h"
@@ -682,6 +687,10 @@ void MainWindow::openGame(const QString& path)
     loadSaveRam();
     m_host.setClock(QDateTime::currentDateTime());
     m_host.setStopScreenSkipped(m_settings.skipStopScreen);
+    m_host.setSkipBios(m_settings.skipBios);
+    m_host.setBootCacheDir(AppPaths::bootCacheDir());
+    applyModem();
+    prepareBootCache();
     m_host.reset(true);
 
     m_audio = std::make_unique<AudioOutput>(m_host.avInfo().sampleRate, m_settings.audioDevice, m_settings.playbackRate);
@@ -717,6 +726,7 @@ void MainWindow::bootBiosMenu()
     QString error;
     m_host.setClock(QDateTime::currentDateTime());
     m_host.setStopScreenSkipped(m_settings.skipStopScreen);
+    m_host.setSkipBios(false);
     if (!m_host.bootBios(&error)) {
         QMessageBox::warning(this, "GameComXrd", error);
         return;
@@ -795,11 +805,58 @@ void MainWindow::resetGame(bool powerCycle)
     m_lastStateActivityMs = QDateTime::currentMSecsSinceEpoch();
     m_emu->withCore([this, powerCycle] {
         m_host.setStopScreenSkipped(m_settings.skipStopScreen);
+        m_host.setSkipBios(m_settings.skipBios);
         m_host.reset(powerCycle);
     });
     if (m_manualPause)
         setManualPause(false);
     showMessage(powerCycle ? "Power cycle" : "Reset");
+}
+
+void MainWindow::applyModem()
+{
+    QStringList rejected;
+    const auto apply = [&] { rejected = m_host.setModem(m_settings.modemEnabled, m_settings.modemBaud, m_settings.phoneBook); };
+    if (m_emu)
+        m_emu->withCore(apply);
+    else
+        apply();
+
+    ModemBridge* modem = m_host.modem();
+    if (modem && modem != m_modemShown) {
+        m_modemShown = modem;
+        connect(modem, &ModemBridge::status, this, [this](const QString& message) { showMessage(message); });
+    }
+    if (!rejected.isEmpty())
+        showMessage(QString("Phone book: %1 line(s) ignored (use number=host:port)").arg(rejected.size()));
+}
+
+void MainWindow::prepareBootCache()
+{
+    if (!m_settings.skipBios || m_host.hasBootCache())
+        return;
+
+    QProgressDialog progress("Preparing a quick start for this game (only the first time)...", QString(), 0, 0, this);
+    progress.setWindowTitle("GameComXrd");
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    progress.show();
+
+    QString error;
+    bool ok = false;
+    std::atomic<bool> done{false};
+    std::thread worker([&] {
+        ok = m_host.buildBootCache(&error);
+        done = true;
+    });
+    while (!done) {
+        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    worker.join();
+    progress.close();
+    if (!ok)
+        QMessageBox::warning(this, "GameComXrd", "The BIOS start-up cannot be skipped for this game, so it will start the normal way.\n\n" + error);
 }
 
 void MainWindow::showRomInfo()
@@ -1226,6 +1283,7 @@ void MainWindow::applyView()
     osd.showPressed = m_settings.showPressedKeys;
     m_video->osd()->setOptions(osd);
     updateAudioMode();
+    applyModem();
 }
 
 // Volume, mute and speed are changed from the keyboard, so they are saved right away and shown over the picture: the

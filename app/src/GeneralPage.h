@@ -24,6 +24,7 @@ private:
     QCheckBox* m_backgroundGamepad;
     QCheckBox* m_confirmSaveLoad;
     QCheckBox* m_saveStateOnClose;
+    QCheckBox* m_skipBios;
     QComboBox* m_theme;
     QCheckBox* m_showFps;
     QCheckBox* m_showIndicators;
