@@ -5123,44 +5123,49 @@ module sm8521
 		dwr_addr2_v = 8'h00;
 		dwr_data2_v = 8'h00;
 
-		// Register-indirect addressing, shared by the classes that use it.
-		// operand0_q[7:6] is the mode and operand0_q[2:0] the pointer register:
-		//
-		//   00  @Rn        01  @Rn+ (post-increment)
-		//   10  @Rn + d8   11  @-Rn (pre-decrement)
-		//
-		// The indexed form runs a second stage, after the displacement byte has
-		// been fetched, pointing with target_addr_q[2:0] instead.
-		rmb_ptr_v   = gp_read({1'b0, operand0_q[2:0]});
-		rmb_index_v = gp_read({1'b0, target_addr_q[2:0]});
-		rmb_addr_v  = (operand0_q[7:6] == 2'b11) ? rmb_ptr_v - 8'h01 : rmb_ptr_v;
+		// Simulation speed: these operand and SFR reads are only consumed by the phi1
+		// execute stage, so they are computed on those ticks alone. They are pure
+		// functions of registers, so the result matches evaluating them every tick.
+		if (cpu_core_phi1_ce_w) begin
+			// Register-indirect addressing, shared by the classes that use it.
+			// operand0_q[7:6] is the mode and operand0_q[2:0] the pointer register:
+			//
+			//   00  @Rn        01  @Rn+ (post-increment)
+			//   10  @Rn + d8   11  @-Rn (pre-decrement)
+			//
+			// The indexed form runs a second stage, after the displacement byte has
+			// been fetched, pointing with target_addr_q[2:0] instead.
+			rmb_ptr_v   = gp_read({1'b0, operand0_q[2:0]});
+			rmb_index_v = gp_read({1'b0, target_addr_q[2:0]});
+			rmb_addr_v  = (operand0_q[7:6] == 2'b11) ? rmb_ptr_v - 8'h01 : rmb_ptr_v;
 
-		// The address rd_ind_v reads this beat.
-		case (op_class_q)
-			// PUSH @Rr and the indirect unary group point with operand0_q[5:3].
-			CLASS_INDIRECT_REG_OP: indirect_addr_v = gp_read({1'b0, operand0_q[5:3]});
-			// The bit-modify form indexes that same pointer with operand1_q.
-			CLASS_RI_BIT_MODIFY: indirect_addr_v = operand1_q + gp_read({1'b0, operand0_q[5:3]});
-			// The displacement is the freshly fetched byte here, and the byte
-			// stashed in mem_byte_q in the two classes below.
-			CLASS_BYTE_INDIRECT_OP: indirect_addr_v = (op_stage_q == 3'b000) ? rmb_addr_v :
-				(operand0_q + ((target_addr_q[2:0] != 3'b000) ? rmb_index_v : 8'h00));
-			CLASS_INDIRECT_CMP, CLASS_INDIRECT_MOV:
-				indirect_addr_v = (op_stage_q == 3'b000) ? rmb_addr_v :
-					(mem_byte_q + rmb_index_v);
-			default: indirect_addr_v = rmb_addr_v;
-		endcase
+			// The address rd_ind_v reads this beat.
+			case (op_class_q)
+				// PUSH @Rr and the indirect unary group point with operand0_q[5:3].
+				CLASS_INDIRECT_REG_OP: indirect_addr_v = gp_read({1'b0, operand0_q[5:3]});
+				// The bit-modify form indexes that same pointer with operand1_q.
+				CLASS_RI_BIT_MODIFY: indirect_addr_v = operand1_q + gp_read({1'b0, operand0_q[5:3]});
+				// The displacement is the freshly fetched byte here, and the byte
+				// stashed in mem_byte_q in the two classes below.
+				CLASS_BYTE_INDIRECT_OP: indirect_addr_v = (op_stage_q == 3'b000) ? rmb_addr_v :
+					(operand0_q + ((target_addr_q[2:0] != 3'b000) ? rmb_index_v : 8'h00));
+				CLASS_INDIRECT_CMP, CLASS_INDIRECT_MOV:
+					indirect_addr_v = (op_stage_q == 3'b000) ? rmb_addr_v :
+						(mem_byte_q + rmb_index_v);
+				default: indirect_addr_v = rmb_addr_v;
+			endcase
 
-		// Every direct address the execute stage can read is settled before the
-		// beat starts, so all seven ports are filled here and the SFR read
-		// decode exists seven times rather than at forty call sites.
-		rd_op0_v    = direct_read(operand0_q);
-		rd_op0_hi_v = direct_read(operand0_q + 8'h01);
-		rd_op1_v    = direct_read(operand1_q);
-		rd_op1_hi_v = direct_read(operand1_q + 8'h01);
-		rd_tgt_v    = direct_read(target_addr_q);
-		rd_tgt_hi_v = direct_read(target_addr_q + 8'h01);
-		rd_ind_v    = direct_read(indirect_addr_v);
+			// Every direct address the execute stage can read is settled before the
+			// beat starts, so all seven ports are filled here and the SFR read
+			// decode exists seven times rather than at forty call sites.
+			rd_op0_v    = direct_read(operand0_q);
+			rd_op0_hi_v = direct_read(operand0_q + 8'h01);
+			rd_op1_v    = direct_read(operand1_q);
+			rd_op1_hi_v = direct_read(operand1_q + 8'h01);
+			rd_tgt_v    = direct_read(target_addr_q);
+			rd_tgt_hi_v = direct_read(target_addr_q + 8'h01);
+			rd_ind_v    = direct_read(indirect_addr_v);
+		end
 
 		// The LCDC keeps fetching its scanline through idle bus beats, and
 		// idle_bus is inlined at every idle state, so its address is resolved

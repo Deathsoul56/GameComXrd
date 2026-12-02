@@ -723,6 +723,9 @@ module gamecom_stop_logo_rom
 
 	localparam integer MEM_DEPTH = 4096;
 	localparam [11:0] LAST_INIT_ADDR = 12'd3071;
+`ifdef VERILATOR
+`include "gamecom_stop_logo_data.vh"
+`endif
 
 	reg [7:0] q_q;
 	(* ramstyle = "M10K, no_rw_check" *) reg [7:0] mem_q [0:MEM_DEPTH-1];
@@ -732,7 +735,15 @@ module gamecom_stop_logo_rom
 		for (init_i = 0; init_i < MEM_DEPTH; init_i = init_i + 1) begin
 			mem_q[init_i] = 8'h00;
 		end
+`ifdef VERILATOR
+		// The Verilator build embeds the image instead of reading a file that
+		// would have to be found relative to the working directory at run time.
+		for (init_i = 0; init_i <= LAST_INIT_ADDR; init_i = init_i + 1) begin
+			mem_q[init_i] = LOGO_DATA[init_i * 8 +: 8];
+		end
+`else
 		$readmemh("rtl/gamecom_stop_logo.hex", mem_q, 0, LAST_INIT_ADDR);
+`endif
 	end
 
 	always @(posedge clk_sys_i) begin

@@ -43,13 +43,22 @@ c5_pin_model_dump.txt
 .vscode
 a.out
 dist
-docs
 imgui.ini
 reference
 reports
-sim
 simv_tb_sm8521
-tools
+
+# build products and local test artifacts
+/build/
+/out/
+*.wav
+*.bmp
+*.ppm
+
+# BIOS images are never distributed (see plan_trabajo.md section 10)
+/bios/*.rom
+/bios/*.bin
+/bios/*.zip
 
 # agent control plane and hosts
 /AGENTS.md
@@ -66,3 +75,49 @@ tools
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
+
+# per-task and experiment build folders
+/build-*/
+*.profraw
+
+# --- GameComXrd: never commit (copyright / personal / generated) ---
+# ROM dumps and cartridge images
+*.tgc
+*.gc
+/roms/
+/Roms/
+**/roms/
+# BIOS anywhere (only bios/README.md is tracked)
+boot.rom
+external.bin
+/bios/*
+!/bios/README.md
+# user data created next to the exe or in GAMECOMXRD_DATA_DIR
+/saves/
+/states/
+/screenshots/
+/config/
+/data/
+*.sav
+*.state
+*.st[0-9]
+*.png.tmp
+# test and smoke artifacts
+/smoke*/
+/tmp/
+/temp/
+/test-out/
+*.log
+*.dmp
+*.stackdump
+*.profraw
+# generated Verilator / CMake output
+/build*/
+CMakeUserPresets.json
+.cache/
+compile_commands.json
+# editor / OS
+.vs/
+Thumbs.db
+Desktop.ini
+*.user

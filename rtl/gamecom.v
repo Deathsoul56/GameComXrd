@@ -1,6 +1,11 @@
 // Copyright (c) 2026 Jamie Blanks
 
 module GameCom
+#(
+	// clk_sys frequency seen by the CPU's 32.768 kHz subclock divider. Hosts that
+	// run fewer clk_sys ticks per beat than the 20 MHz FPGA clock override it.
+	parameter [24:0] CPU_CLK_SYS_HZ = 25'd20000000
+)
 (
 	input wire clk_sys,
 	input wire phi0,
@@ -393,7 +398,9 @@ module GameCom
 		.slot2_sel_o(cart_slot2_sel_w)
 	);
 
-	sm8521 u_cpu (
+	sm8521 #(
+		.CLK_SYS_HZ(CPU_CLK_SYS_HZ)
+	) u_cpu (
 		.clk_sys_i(clk_sys),
 		.phi0_ce_i(phi0),
 		.phi1_ce_i(phi1),
