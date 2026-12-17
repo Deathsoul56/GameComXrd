@@ -31,3 +31,7 @@ target_link_libraries(settings_dialog_tests PRIVATE gamecom_settings_ui Qt6::Svg
 gamecom_add_app_test(modem_tests ModemBridgeTests.cpp)
 target_sources(modem_tests PRIVATE ../src/ModemBridge.cpp ../src/ModemBridge.h)
 target_link_libraries(modem_tests PRIVATE gamecom_core Qt6::Network)
+
+# --- on-screen display tests ---
+gamecom_add_app_test(osd_overlay_tests OsdOverlayTests.cpp)
+target_sources(osd_overlay_tests PRIVATE ../src/OsdOverlay.cpp ../src/OsdOverlay.h)

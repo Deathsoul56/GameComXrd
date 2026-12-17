@@ -131,6 +131,57 @@ void OsdOverlay::drawBox(QPainter& painter, const QString& text, const QRectF& a
     offset += height + gap;
 }
 
+namespace {
+
+// Status icon geometry in units of the overlay text height, matching Xfusion's vector icons. Drawing the shapes
+// directly keeps the pause bars and arrows identical on every system instead of depending on a symbol font.
+struct IconShape {
+    double advance;
+    double left;
+    double top;
+    double width;
+    double height;
+};
+constexpr IconShape kPauseBar{0.357, 0.037, 0.204, 0.282, 0.649};
+constexpr IconShape kArrow{0.586, 0.037, 0.234, 0.512, 0.591};
+
+}
+
+// Draws a pair of pause bars or of arrows as one box, like drawBox() does for text, and moves `offset` past it.
+void OsdOverlay::drawIndicatorBox(QPainter& painter, Indicator indicator, const QRectF& area, int& offset, int pixelSize)
+{
+    const IconShape& shape = indicator == Indicator::Pause ? kPauseBar : kArrow;
+    const int padding = std::max(1, int(pixelSize / 2.4));
+    const int gap = padding / 2;
+    const double contentWidth = shape.advance * 2 * pixelSize;
+    const QRectF box(area.left(), area.top() + offset, contentWidth + 2 * padding, pixelSize + 2 * padding);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 0x88));
+    painter.drawRoundedRect(box, padding / 2.0, padding / 2.0);
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(Qt::white);
+    for (int i = 0; i < 2; ++i) {
+        const double x = box.left() + padding + (i * shape.advance + shape.left) * pixelSize;
+        const double y = box.top() + padding + shape.top * pixelSize;
+        const double w = shape.width * pixelSize;
+        const double h = shape.height * pixelSize;
+        if (indicator == Indicator::Pause) {
+            painter.drawRect(QRectF(x, y, w, h));
+            continue;
+        }
+        QPolygonF triangle;
+        if (indicator == Indicator::FastForward)
+            triangle << QPointF(x, y) << QPointF(x + w, y + h / 2) << QPointF(x, y + h);
+        else
+            triangle << QPointF(x + w, y) << QPointF(x, y + h / 2) << QPointF(x + w, y + h);
+        painter.drawPolygon(triangle);
+    }
+    painter.restore();
+    offset += int(box.height()) + gap;
+}
+
 void OsdOverlay::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
@@ -155,15 +206,13 @@ void OsdOverlay::paintEvent(QPaintEvent*)
     int bottomRight = 0;
     int bottomCenter = 0;
     if (m_options.showIndicators) {
-        QString icons;
+        // Rewind wins over fast-forward, which wins over pause, as before.
         if (m_rewinding)
-            icons = QString::fromUtf8("\xE2\x97\x80\xE2\x97\x80");
+            drawIndicatorBox(painter, Indicator::Rewind, area, topLeft, statusSize);
         else if (m_fastForward)
-            icons = QString::fromUtf8("\xE2\x96\xB6\xE2\x96\xB6");
+            drawIndicatorBox(painter, Indicator::FastForward, area, topLeft, statusSize);
         else if (m_paused)
-            icons = QString::fromUtf8("\xE2\x9D\x9A\xE2\x9D\x9A");
-        if (!icons.isEmpty())
-            drawBox(painter, icons, area, Qt::AlignLeft, topLeft, false, QImage(), statusSize);
+            drawIndicatorBox(painter, Indicator::Pause, area, topLeft, statusSize);
     }
     if (m_options.showFps && m_fps > 0)
         drawBox(painter, QString("%1 fps").arg(m_fps, 0, 'f', 1), area, Qt::AlignRight, topRight, false, QImage(), statusSize);

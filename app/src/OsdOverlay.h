@@ -50,6 +50,8 @@ private:
     };
 
     void expire();
+    enum class Indicator { Pause, FastForward, Rewind };
+    void drawIndicatorBox(QPainter& painter, Indicator indicator, const QRectF& area, int& offset, int pixelSize);
     void drawBox(QPainter& painter, const QString& text, const QRectF& area, Qt::Alignment alignment, int& offset, bool fromBottom, const QImage& icon, int pixelSize);
 
     Options m_options;

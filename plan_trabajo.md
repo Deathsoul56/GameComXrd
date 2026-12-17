@@ -256,7 +256,7 @@ rewind, los filtros y shaders, el core libretro y los extras de la Fase 7.
 - [x] `sim/gamecom_sim.sv` completo (ROM en el host con latencia de un flanco, NVRAM, beat de 2 ticks).
 - [x] Harness CLI: carga `bios/boot.rom`, corre N frames, vuelca PNG crudo y estadísticas.
 - [x] **Medir velocidad** (0,34x tiempo real; ver `docs/ARCHITECTURE.md`, pendiente de optimizar) (ciclos/s y factor de tiempo real).
-- [ ] Comparar la pantalla con la de `GAMECOM.EXE` si hace falta.
+- [x] Comparada la pantalla con la de `GAMECOM.EXE` (1998): logo, menu del BIOS y primera pantalla de Sonic Jam identicos pixel a pixel (`docs/REFERENCE.md`, `tools/reference_compare.ps1`).
 
 **Salida:** el BIOS arranca (logo de STOP o menú) y hay un número de rendimiento. Si no llega a
 tiempo real, se ajusta aquí (ver §7) antes de escribir UI.
@@ -307,7 +307,9 @@ tiempo real, se ajusta aquí (ver §7) antes de escribir UI.
 ### Fase 7 — Despues del MVP
 
 - [x] Opcion "Saltar la animacion del BIOS" (Ajustes > General): estado de arranque por juego guardado en `bootcache/`.
-- [ ] Rendimiento: hoy ~0,4x de tiempo real. Pendiente: partir `phi1` de la CPU al flanco de bajada (un beat = un tick; se midio 0,54x pero rompia la latencia de ROM; la lectura de ROM debe refrescarse tras cada eval, no una vez por tick), recortar el trabajo incondicional por tick de `sm8521.v`, regenerar `tools/gamecom.profdata`.
+- [x] Pantallas de juego identicas en Sonic Jam, Resident Evil 2, Frogger y Tiger Casino; las imagenes chip quedan inconclusas porque el kernel antiguo no las arranca (`docs/REFERENCE.md`).
+- [ ] Comparar con el emulador antiguo el audio y el RTC (hoy solo pantalla).
+- [ ] Rendimiento: hoy ~0,4x de tiempo real. Intentado de nuevo (2026-12-17): `phi1` en el flanco de bajada con ROM refrescada tras cada eval y lecturas de RAM asincronas dio el CRC dorado correcto pero 0,34x (mas lento que el 0,39x actual), asi que se descarto. Pendiente: partir `phi1` de la CPU al flanco de bajada (un beat = un tick; se midio 0,54x pero rompia la latencia de ROM; la lectura de ROM debe refrescarse tras cada eval, no una vez por tick), recortar el trabajo incondicional por tick de `sm8521.v`, regenerar `tools/gamecom.profdata`.
 - [ ] Filtros de CPU (scanlines, LCD, xBRZ/HQx) y shaders GPU o presets `.slangp`.
 - [ ] Rewind.
 - [ ] Core libretro que envuelva `core/GameComCore` para RetroArch.
