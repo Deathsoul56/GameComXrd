@@ -184,6 +184,8 @@ struct Options {
     bool stopFree = false;
     bool warm = false;
     bool serial = false;
+    std::string traceCpu;
+    long traceCount = 0;
     int serialBaud = 9600;
     bool skipBios = false;
     bool quiet = false;
@@ -215,6 +217,7 @@ void printUsage() {
         "  --warm               warm boot\n"
         "  --serial             connect the console's serial port to a virtual modem and log what it says\n"
         "  --serial-baud N      the modem's baud rate (default 9600)\n"
+        "  --trace-cpu FILE N   write the first N instructions the RTL executes (pc, opcode, PS, SP, R0-R15)\n"
         "  --skip-bios          start the cartridge through the BIOS at full speed first\n"
         "  --fixed-rtc          use a fixed clock (deterministic runs)\n"
         "  --crc                print a CRC of every frame\n"
@@ -270,6 +273,10 @@ int main(int argc, char** argv) {
         else if (arg == "--warm") options.warm = true;
         else if (arg == "--serial") options.serial = true;
         else if (arg == "--serial-baud") options.serialBaud = std::stoi(next());
+        else if (arg == "--trace-cpu") {
+            options.traceCpu = next();
+            options.traceCount = std::stol(next());
+        }
         else if (arg == "--skip-bios") options.skipBios = true;
         else if (arg == "--fixed-rtc") options.fixedRtc = true;
         else if (arg == "--quiet") options.quiet = true;
@@ -369,6 +376,19 @@ int main(int argc, char** argv) {
             consoleSaid.push_back(static_cast<char>(byte));
             std::printf("[serial] console -> modem 0x%02X '%c'\n", byte, byte >= 32 && byte < 127 ? byte : '.');
             modem.fromConsole(byte);
+        });
+    }
+
+    std::FILE* traceFile = nullptr;
+    long traced = 0;
+    if (!options.traceCpu.empty()) {
+        traceFile = std::fopen(options.traceCpu.c_str(), "w");
+        core.setInstructionTrace([&](const gamecom::Core::InstructionTrace& t) {
+            if (!traceFile || traced >= options.traceCount) return;
+            ++traced;
+            std::fprintf(traceFile, "%llu %04X %02X %02X %02X %04X", static_cast<unsigned long long>(t.beat), t.pc, t.opcode, t.ps0, t.ps1, t.sp);
+            for (int i = 0; i < 16; ++i) std::fprintf(traceFile, " %02X", t.regs[i]);
+            std::fprintf(traceFile, "\n");
         });
     }
 

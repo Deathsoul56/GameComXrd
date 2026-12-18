@@ -71,6 +71,11 @@ module gamecom_sim
 	output wire [5:0]  dbg_cpu_state,
 	output wire        dbg_cpu_halted,
 	output wire        dbg_cart_read,
+	output wire [7:0]  dbg_opcode,
+	output wire [7:0]  dbg_ps0,
+	output wire [7:0]  dbg_ps1,
+	output wire [15:0] dbg_sp,
+	output wire [127:0] dbg_regs,
 	// Serial port pins (unused by the MVP frontend, available for later).
 	output wire        uart_txd,
 	output wire        uart_rts,
@@ -239,6 +244,11 @@ module gamecom_sim
 	assign dbg_cpu_state = u_core.u_cpu.state_q;
 	assign dbg_cpu_halted = u_core.u_cpu.halted_q;
 	assign dbg_cart_read = cart_read;
+	assign dbg_opcode = u_core.u_cpu.opcode_q;
+	assign dbg_ps0 = u_core.u_cpu.ps0_q;
+	assign dbg_ps1 = u_core.u_cpu.ps1_q;
+	assign dbg_sp = u_core.u_cpu.sp_q;
+	assign dbg_regs = u_core.u_cpu.gp_shadow_flat_w;
 
 	// ------------------------------------------------------------------
 	// Visible-pixel capture.

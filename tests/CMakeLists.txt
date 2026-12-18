@@ -1,6 +1,10 @@
 add_executable(core_tests core_tests.cpp)
 target_link_libraries(core_tests PRIVATE gamecom_core)
 
+# The native machine's instruction trace, to compare with the RTL's (see docs/FAST_CORE.md).
+add_executable(fast_trace fast_trace.cpp)
+target_link_libraries(fast_trace PRIVATE gamecom_fast)
+
 # Pixel comparator used by tools/reference_compare.ps1 against the 1998 reference emulator.
 add_executable(reference_compare reference_compare.cpp)
 
@@ -26,4 +30,5 @@ set_tests_properties(core_fast PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_link_options(core_tests PRIVATE -static)
     target_link_options(reference_compare PRIVATE -static)
+    target_link_options(fast_trace PRIVATE -static)
 endif()

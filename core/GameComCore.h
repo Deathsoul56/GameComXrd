@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -194,6 +195,17 @@ public:
     };
     DebugState debugState() const;
 
+    // One call per instruction the RTL starts to execute (its decode beat). Used to compare the native core with the model.
+    struct InstructionTrace {
+        std::uint64_t beat = 0;      // phi0 beats since power-on
+        std::uint16_t pc = 0;        // address after the opcode byte
+        std::uint8_t opcode = 0;
+        std::uint8_t ps0 = 0, ps1 = 0;
+        std::uint16_t sp = 0;
+        std::uint8_t regs[16] = {};  // R0..R15 of the active bank
+    };
+    void setInstructionTrace(std::function<void(const InstructionTrace&)> trace) { m_trace = std::move(trace); }
+
 private:
     struct Slot {
         CartInfo info;
@@ -205,6 +217,8 @@ private:
     void prepareModelDefaults();
     SerialLine m_serial;
     bool m_serialEnabled = false;
+    std::function<void(const InstructionTrace&)> m_trace;
+    int m_traceState = 0;
     void ensureReset();
     void syncRomLatch();
     std::uint8_t cartByte(int slot, std::uint32_t consoleAddr) const;

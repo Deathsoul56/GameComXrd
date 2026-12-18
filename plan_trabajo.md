@@ -317,6 +317,14 @@ tiempo real, se ajusta aquí (ver §7) antes de escribir UI.
 - [ ] RTC del host.
 - [ ] Slot 2 (el Game.com original tenia dos).
 
+### Fase 7b - Nucleo nativo rapido (avance rapido real)
+
+- [x] Decision (2026-12-18): el RTL solo llega a 0,2-0,4x; para jugar a velocidad real y avanzar rapido hay que escribir un segundo nucleo (`docs/FAST_CORE.md`).
+- [x] CPU nativa completa y mapa de memoria; estado identico al RTL en las primeras 18 433 instrucciones del BIOS (`tests/fast_trace`, `tools/compare_traces.ps1`).
+- [ ] Interrupciones, temporizadores, watchdog y reloj (el BIOS se detiene en el primer HALT).
+- [ ] LCDC, DMA y generacion del cuadro; comparar CRC de pantalla con el RTL.
+- [ ] Sonido, teclas/touch/UART, NVRAM, estados y seleccion en la interfaz.
+
 ### Fase 8 — Cartuchos Internet (Tiger Web Link, Game.com Internet)
 
 - [x] `core/Serial`: linea 8N1 sobre los pines de la UART (1920 ticks por bit a 9600) y modem Hayes (AT, CONNECT, +++, DTR), con pruebas.

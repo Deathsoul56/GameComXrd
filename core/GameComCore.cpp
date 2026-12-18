@@ -441,6 +441,21 @@ void Core::tick() {
     }
 
     ++m_totalCycles;
+    if (m_trace) {
+        const int state = t->dbg_cpu_state;
+        if (state == 3 && m_traceState != 3) {
+            InstructionTrace trace;
+            trace.beat = m_totalCycles / 2;
+            trace.pc = static_cast<std::uint16_t>(t->dbg_cpu_pc);
+            trace.opcode = static_cast<std::uint8_t>(t->dbg_opcode);
+            trace.ps0 = static_cast<std::uint8_t>(t->dbg_ps0);
+            trace.ps1 = static_cast<std::uint8_t>(t->dbg_ps1);
+            trace.sp = static_cast<std::uint16_t>(t->dbg_sp);
+            for (int i = 0; i < 16; ++i) trace.regs[i] = static_cast<std::uint8_t>(t->dbg_regs[i / 4] >> ((i % 4) * 8));
+            m_trace(trace);
+        }
+        m_traceState = state;
+    }
 
     t->clk = 0;
     t->eval();
