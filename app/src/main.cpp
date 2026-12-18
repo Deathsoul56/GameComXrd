@@ -44,6 +44,8 @@ int main(int argc, char* argv[])
     parser.addOption(captureMs);
     QCommandLineOption statesOption("test-states", "Test aid: save/load a state after this many milliseconds.", "ms");
     parser.addOption(statesOption);
+    QCommandLineOption ffOption("test-ff", "Test aid: measure frames per second normal and with fast-forward over this many milliseconds each.", "ms");
+    parser.addOption(ffOption);
     parser.addPositionalArgument("game", "Game to open on startup.", "[game]");
     parser.process(app);
 
@@ -54,6 +56,8 @@ int main(int argc, char* argv[])
     if (!parser.positionalArguments().isEmpty() && window.biosReady())
         window.openGame(QFileInfo(parser.positionalArguments().first()).absoluteFilePath());
 
+    if (parser.isSet(ffOption))
+        window.runFastForwardCheck(parser.value(ffOption).toInt());
     if (parser.isSet(statesOption))
         window.runStateCycle(parser.value(statesOption).toInt());
     if (parser.isSet(captureOption))

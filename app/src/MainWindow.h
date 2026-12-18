@@ -38,6 +38,8 @@ public:
     void captureAndQuit(const QString& path, int ms);
     // Test aid: save a state, change something, load it back and take a screenshot, reporting on stderr.
     void runStateCycle(int ms);
+    // Test aid: measures the frames per second for ms, then again with fast-forward on, prints both and quits.
+    void runFastForwardCheck(int ms);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

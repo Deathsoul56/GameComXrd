@@ -27,6 +27,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <functional>
+#include <memory>
 #include <thread>
 
 #include "AppPaths.h"
@@ -1491,6 +1493,29 @@ void MainWindow::runStateCycle(int ms)
                 const bool nv = m_saves && QFile::exists(m_saves->saveRamPath());
                 std::fprintf(stderr, "reloaded; nvram file=%d; undo=%d\n", nv, m_saves && QFile::exists(m_saves->undoStatePath()));
             });
+        });
+    });
+}
+
+void MainWindow::runFastForwardCheck(int ms)
+{
+    auto measure = std::make_shared<std::function<void(const char*)>>();
+    *measure = [this, ms](const char* label) {
+        QTimer::singleShot(ms, this, [this, ms, label] {
+            const int frames = m_emu ? m_emu->takeFrameCount() : 0;
+            std::fprintf(stderr, "[fastforward] %s: %.1f frames/s (console runs 75.5)\n", label, frames * 1000.0 / ms);
+        });
+    };
+    QTimer::singleShot(2000, this, [this, ms, measure] {
+        if (m_emu)
+            m_emu->takeFrameCount();
+        (*measure)("normal");
+        QTimer::singleShot(ms + 500, this, [this, ms, measure] {
+            trigger(ShortcutAction::ToggleFastForward);
+            if (m_emu)
+                m_emu->takeFrameCount();
+            (*measure)("fast-forward");
+            QTimer::singleShot(ms + 500, this, [this] { QApplication::quit(); });
         });
     });
 }
